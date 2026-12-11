@@ -22,11 +22,13 @@ export class Runner extends DurableObject<Env> {
     return this.ctx.storage.get<RunnerRecord>("run");
   }
 
-  /** Accepts the request and starts its container. A repeat returns the first record. */
+  /**
+   * Accepts the request and boots its container from an alarm, so the 202 doesn't wait for the
+   * container (which can take well over RelayRunner's 10 seconds). A repeat returns the first record.
+   */
   async start(req: StartRequest, rate: Rate): Promise<RunnerRecord> {
     const existing = await this.get();
     if (existing) return existing;
-    const now = Date.now();
     const run: RunnerRecord = {
       request_id: req.request_id,
       customer: req.customer,
@@ -38,40 +40,57 @@ export class Runner extends DurableObject<Env> {
       workflow_job_id: req.workflow_job_id,
       max_runtime_seconds: req.max_runtime_seconds,
       status: "starting",
-      accepted_at: now,
+      accepted_at: Date.now(),
       started_at: null,
       ended_at: null,
     };
+    await this.ctx.storage.put({ run, boot: { jit_config: req.jit_config, instance: rate.instance } });
+    await this.ctx.storage.setAlarm(Date.now());
+    log("runner.accept", run);
+    return run;
+  }
+
+  // Starts the container with the JIT config, which is then forgotten.
+  private async boot(run: RunnerRecord, boot: { jit_config: string; instance: Rate["instance"] }) {
+    await this.ctx.storage.delete("boot");
     const container = this.ctx.container;
+    const t0 = Date.now();
     try {
       if (!container) throw new Error("no container is configured");
       container.start({
         image: container.images.runner!,
-        instance: rate.instance,
+        instance: boot.instance,
         enableInternet: true,
-        env: { RUNNER_JIT_CONFIG: req.jit_config },
-        labels: { request_id: req.request_id.slice(0, 64), customer: req.customer.slice(0, 64) },
+        env: { RUNNER_JIT_CONFIG: boot.jit_config },
+        labels: { request_id: run.request_id.slice(0, 64), customer: run.customer.slice(0, 64) },
       });
-      run.started_at = Date.now();
-      run.status = container.running ? "running" : "starting";
       // Keeps the container up while this object sleeps between checks.
-      await container.setInactivityTimeout(req.max_runtime_seconds * 1000 + 60_000);
+      await container.setInactivityTimeout(run.max_runtime_seconds * 1000 + 60_000);
+      // A DELETE may have landed while the container was starting.
+      const now = await this.get();
+      if (!now || now.status !== "starting") {
+        await container.destroy().catch(() => undefined);
+        return;
+      }
+      const started: RunnerRecord = { ...run, status: "running", started_at: Date.now() };
+      await this.ctx.storage.put("run", started);
       this.ctx.waitUntil(
         container.monitor().then(
           () => this.finish("exited"),
           (error) => this.finish(`stopped: ${String(error)}`),
         ),
       );
+      log("runner.start", started, { boot_ms: Date.now() - t0 });
+      await this.ctx.storage.setAlarm(Date.now() + WATCH_MS);
     } catch (error) {
-      run.status = "failed";
-      run.ended_at = Date.now();
-      run.error = { code: "start_failed", message: String(error) };
+      const failed: RunnerRecord = {
+        ...run,
+        status: "failed",
+        ended_at: Date.now(),
+        error: { code: "start_failed", message: String(error) },
+      };
+      await this.end(failed);
     }
-    await this.ctx.storage.put("run", run);
-    log("runner.start", run);
-    if (run.status === "failed") await this.release(run);
-    else await this.ctx.storage.setAlarm(Date.now() + 5_000);
-    return run;
   }
 
   /** Stops the container, or reports the runner as it ended. A repeat gets the same answer. */
@@ -80,6 +99,7 @@ export class Runner extends DurableObject<Env> {
     if (!run || TERMINAL.includes(run.status)) return run;
     // Recorded before the container stops, so its exit doesn't also end it as `ended`.
     const ended: RunnerRecord = { ...run, status: "cancelled", ended_at: Date.now(), cancel_reason: reason };
+    await this.ctx.storage.delete("boot");
     await this.end(ended);
     await this.ctx.container?.destroy().catch(() => undefined);
     return ended;
@@ -104,6 +124,8 @@ export class Runner extends DurableObject<Env> {
   async alarm() {
     const run = await this.get();
     if (!run) return;
+    const boot = await this.ctx.storage.get<{ jit_config: string; instance: Rate["instance"] }>("boot");
+    if (boot && run.status === "starting") return this.boot(run, boot);
     if (TERMINAL.includes(run.status)) {
       // Kept long enough for usage reads, then forgotten.
       if (Date.now() >= (run.ended_at ?? 0) + KEEP_MS) await this.ctx.storage.deleteAll();
@@ -119,7 +141,6 @@ export class Runner extends DurableObject<Env> {
       await container?.destroy(new Error("max_runtime_seconds reached")).catch(() => undefined);
       return;
     }
-    if (run.status === "starting") await this.ctx.storage.put("run", { ...run, status: "running" });
     await this.ctx.storage.setAlarm(Date.now() + WATCH_MS);
   }
 

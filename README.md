@@ -10,7 +10,7 @@ Every call except the price file needs `Authorization: Bearer <key>`, where the 
 
 | Endpoint | What it does |
 | --- | --- |
-| `POST /runners` | Accepts a runner and starts its container. Answers `202` with `{request_id, status, rate, runner_id, started_at, ended_at}`. A repeat with the same `request_id` returns the first answer and starts nothing. `Idempotency-Key`, when sent, must equal `request_id`. |
+| `POST /runners` | Accepts a runner and answers `202` right away, then boots its container in the background (status `starting`, then `running`). Answers with `{request_id, status, rate, runner_id, started_at, ended_at}`. A repeat with the same `request_id` returns the first answer and starts nothing. `Idempotency-Key`, when sent, must equal `request_id`. |
 | `GET /runners/{request_id}` | The same body with the current `status`: `starting`, `running`, `ended`, `cancelled` or `failed`. |
 | `DELETE /runners/{request_id}` | Body `{reason: not_online \| job_cancelled \| job_taken}`. Stops the container. A repeat gets the same answer. |
 | `GET /runners/{request_id}/usage` | `{request_id, customer, status: accruing \| final, rate, billed_seconds, start, end, as_of}`. Final as soon as the container is gone. |
@@ -25,7 +25,7 @@ Unknown ids get `404`. Errors are `{"error": {"code", "message"}}`.
 | `mock-2vcpu-linux` | `standard-3` | 2 | 8 GB | $0.0036 |
 | `mock-4vcpu-linux` | `standard-4` | 4 | 12 GB | $0.0066 |
 
-A request gets the cheapest rate that fits `os`, `arch`, `cpus` and `memory_gb`. Anything other than `linux`/`x64`, or bigger than 4 vCPUs and 12 GB, gets `422 size_unavailable`. A request past `expires_at` gets `422 expired`. Past `CAPACITY` running at once (5), it answers `429 capacity`. If the container won't start, it answers `500` and the runner bills 0.
+A request gets the cheapest rate that fits `os`, `arch`, `cpus` and `memory_gb`. Anything other than `linux`/`x64`, or bigger than 4 vCPUs and 12 GB, gets `422 size_unavailable`. A request past `expires_at` gets `422 expired`. Past `CAPACITY` running at once (5), it answers `429 capacity`. If the container won't start, the runner turns `failed` (with `error`) and bills 0.
 
 ### Billing
 

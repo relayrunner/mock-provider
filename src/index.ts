@@ -101,8 +101,6 @@ async function start(request: Request, env: Env): Promise<Response> {
   if (!admission.ok) await new Promise((r) => setTimeout(r, SLOW_MS));
 
   const run = await runner.start(req, rate);
-  if (run.status === "failed")
-    return errorResponse(500, run.error?.code ?? "start_failed", run.error?.message ?? "Couldn't start");
   return Response.json(runnerBody(run), { status: 202 });
 }
 

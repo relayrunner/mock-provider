@@ -33,6 +33,10 @@ const startBody = (id = "req_1", extra: Record<string, unknown> = {}) => ({
 
 afterEach(() => vi.useRealTimers());
 
+// Runs the alarm that boots a runner's container, as Workers would right after the 202.
+type Fakes = ReturnType<typeof fakeEnv>;
+const boot = (f: Fakes, ...ids: string[]) => Promise.all(ids.map((id) => f.runner(id).runner.alarm()));
+
 describe("auth", () => {
   it("rejects a missing or unknown key, and accepts any configured key", async () => {
     const { env } = fakeEnv();
@@ -50,16 +54,21 @@ describe("auth", () => {
 });
 
 describe("POST /runners", () => {
-  it("answers 202 with the rate and starts the container with the JIT config", async () => {
-    const { env, runner } = fakeEnv();
+  it("answers 202 right away, then boots the container with the JIT config", async () => {
+    const f = fakeEnv();
+    const { env, runner } = f;
     const res = await call(env, "POST", "/runners", startBody());
     expect(res.status).toBe(202);
     expect(await res.json()).toMatchObject({
       request_id: "req_1",
-      status: "running",
+      status: "starting",
       rate: "mock-2vcpu-linux",
+      started_at: null,
     });
     const { container } = runner("req_1");
+    expect(container.started).toBeUndefined();
+    await boot(f, "req_1");
+    expect(await (await call(env, "GET", "/runners/req_1")).json()).toMatchObject({ status: "running" });
     expect(container.started).toMatchObject({
       instance: "standard-3",
       env: { RUNNER_JIT_CONFIG: "eyJ1cmwiOi..." },
@@ -85,9 +94,11 @@ describe("POST /runners", () => {
   });
 
   it("answers 429 at capacity, and frees the slot when a runner ends", async () => {
-    const { env, runner } = fakeEnv();
+    const f = fakeEnv();
+    const { env, runner } = f;
     await call(env, "POST", "/runners", startBody("a"));
     await call(env, "POST", "/runners", startBody("b"));
+    await boot(f, "a", "b");
     const full = await call(env, "POST", "/runners", startBody("c"));
     expect(full.status).toBe(429);
     runner("a").container.stop();
@@ -110,10 +121,16 @@ describe("POST /runners", () => {
     expect(res.status).toBe(400);
   });
 
-  it("answers 500 and bills nothing when the container won't start", async () => {
-    const { env, runner, fleet } = fakeEnv();
+  it("reports failed and bills nothing when the container won't start", async () => {
+    const f = fakeEnv();
+    const { env, runner, fleet } = f;
     runner("req_1").container.failStart = true;
-    expect((await call(env, "POST", "/runners", startBody())).status).toBe(500);
+    expect((await call(env, "POST", "/runners", startBody())).status).toBe(202);
+    await boot(f, "req_1");
+    expect(await (await call(env, "GET", "/runners/req_1")).json()).toMatchObject({
+      status: "failed",
+      error: { code: "start_failed" },
+    });
     const usage = await (await call(env, "GET", "/runners/req_1/usage")).json();
     expect(usage).toMatchObject({ status: "final", billed_seconds: 0 });
     expect(await fleet.inUse()).toEqual([]);
@@ -148,10 +165,26 @@ describe("test switch", () => {
 });
 
 describe("status, cancel and usage", () => {
+  it("never boots a runner cancelled before its container started, and bills 0", async () => {
+    const f = fakeEnv();
+    const { env, runner, fleet } = f;
+    await call(env, "POST", "/runners", startBody());
+    await call(env, "DELETE", "/runners/req_1", { reason: "not_online" });
+    await boot(f, "req_1");
+    expect(runner("req_1").container.started).toBeUndefined();
+    expect(await (await call(env, "GET", "/runners/req_1/usage")).json()).toMatchObject({
+      status: "final",
+      billed_seconds: 0,
+    });
+    expect(await fleet.inUse()).toEqual([]);
+  });
+
   it("reports ended and final usage once the runner exits", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-12-11T07:30:41Z") });
-    const { env, runner } = fakeEnv();
+    const f = fakeEnv();
+    const { env, runner } = f;
     await call(env, "POST", "/runners", startBody());
+    await boot(f, "req_1");
     vi.setSystemTime(Date.parse("2026-12-11T07:32:00Z"));
     expect(await (await call(env, "GET", "/runners/req_1/usage")).json()).toMatchObject({
       status: "accruing",
@@ -177,9 +210,11 @@ describe("status, cancel and usage", () => {
   });
 
   it("bills 0 when cancelled with not_online, the minimum otherwise", async () => {
-    const { env } = fakeEnv();
+    const f = fakeEnv();
+    const { env } = f;
     await call(env, "POST", "/runners", startBody("a"));
     await call(env, "POST", "/runners", startBody("b"));
+    await boot(f, "a", "b");
     const cancelled = await call(env, "DELETE", "/runners/a", { reason: "not_online" });
     expect(await cancelled.json()).toMatchObject({ status: "cancelled" });
     await call(env, "DELETE", "/runners/b", { reason: "job_taken" });
@@ -207,8 +242,10 @@ describe("status, cancel and usage", () => {
 
   it("stops the container at max runtime and bills no more than it", async () => {
     vi.useFakeTimers({ now: 0 });
-    const { env, runner } = fakeEnv();
+    const f = fakeEnv();
+    const { env, runner } = f;
     await call(env, "POST", "/runners", startBody("r", { max_runtime_seconds: 120, expires_at: undefined }));
+    await boot(f, "r");
     vi.setSystemTime(125_000);
     await runner("r").runner.alarm();
     expect(runner("r").container.running).toBe(false);
