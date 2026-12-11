@@ -1,0 +1,33 @@
+# Deploys the Worker and its runner image on every push to main, or by hand from the Actions tab.
+# Needs a CLOUDFLARE_API_TOKEN repo secret that can deploy Workers and push container images on the
+# RelayRunner account. The API_KEYS Worker secret is set once with `wrangler secret put API_KEYS`
+# and survives deploys.
+name: Deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency: deploy
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Check the token
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Add a CLOUDFLARE_API_TOKEN repo secret."
+            exit 1
+          fi
+      - run: pnpm exec wrangler deploy
