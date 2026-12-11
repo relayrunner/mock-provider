@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { billedSeconds, pickRate, priceFile, RATES } from "./rates.ts";
+
+describe("pickRate", () => {
+  it("picks the cheapest size that fits", () => {
+    expect(pickRate({ os: "linux", arch: "x64", cpus: 2 })?.rate).toBe("mock-2vcpu-linux");
+    expect(pickRate({ os: "linux", arch: "x64", cpus: 3 })?.rate).toBe("mock-4vcpu-linux");
+    expect(pickRate({ os: "linux", arch: "x64", cpus: 2, memory_gb: 10 })?.rate).toBe(
+      "mock-4vcpu-linux",
+    );
+    expect(pickRate({ os: "linux", arch: "x64" })?.rate).toBe("mock-2vcpu-linux");
+  });
+
+  it("refuses what it doesn't offer", () => {
+    expect(pickRate({ os: "linux", arch: "x64", cpus: 8 })).toBeUndefined();
+    expect(pickRate({ os: "linux", arch: "x64", cpus: 4, memory_gb: 16 })).toBeUndefined();
+    expect(pickRate({ os: "linux", arch: "arm64", cpus: 2 })).toBeUndefined();
+    expect(pickRate({ os: "macos", arch: "x64" })).toBeUndefined();
+  });
+});
+
+describe("billedSeconds", () => {
+  const base = { startedAt: 0, endedAt: 384_200, now: 999_999, maxRuntimeSeconds: 3600, zero: false };
+
+  it("bills runtime rounded up to the second", () => {
+    expect(billedSeconds(base)).toBe(385);
+  });
+  it("bills the minimum for a short runner", () => {
+    expect(billedSeconds({ ...base, endedAt: 5_000 })).toBe(60);
+  });
+  it("never bills past max runtime", () => {
+    expect(billedSeconds({ ...base, endedAt: 7_200_000 })).toBe(3600);
+    expect(billedSeconds({ ...base, endedAt: 50_000, maxRuntimeSeconds: 30 })).toBe(60);
+  });
+  it("accrues up to now while running", () => {
+    expect(billedSeconds({ ...base, endedAt: null, now: 120_000 })).toBe(120);
+  });
+  it("bills nothing for a runner that never started or must be zero", () => {
+    expect(billedSeconds({ ...base, startedAt: null })).toBe(0);
+    expect(billedSeconds({ ...base, zero: true })).toBe(0);
+  });
+});
+
+describe("priceFile", () => {
+  it("lists every rate in version 2 with its shape", () => {
+    const file = priceFile();
+    expect(file.version).toBe(2);
+    expect(file.prices.map((p) => p.rate)).toEqual(RATES.map((r) => r.rate));
+    expect(file.prices[0]).toMatchObject({
+      per: "runner",
+      usd_per_minute: "0.0036",
+      minimum_seconds: 60,
+      increment_seconds: 1,
+      os: "linux",
+      arch: "x64",
+      cpus: 2,
+      memory_gb: 8,
+    });
+  });
+});

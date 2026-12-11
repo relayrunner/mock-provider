@@ -1,0 +1,20 @@
+{
+  "name": "mock-provider",
+  "private": true,
+  "type": "module",
+  "description": "A mock runner provider for the RelayRunner Provider API, running GitHub's runner in Cloudflare Containers.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "test": "vitest run",
+    "smoke": "node scripts/smoke.ts"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261104.1",
+    "@types/node": "^22.20.5",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0",
+    "wrangler": "^4.157.0"
+  }
+}

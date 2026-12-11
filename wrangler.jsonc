@@ -1,0 +1,33 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "relayrunner-mock-provider",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-03",
+  // The RelayRunner Cloudflare account.
+  "account_id": "b233b6d6fd9eae9e093651bfb043c119",
+  // Served at relayrunner-mock-provider.relayrun.workers.dev.
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": true } },
+  "vars": {
+    // How many runners may run at once. Past it, POST /runners answers 429.
+    "CAPACITY": "5",
+  },
+  // API_KEYS is a secret: `wrangler secret put API_KEYS` (comma-separated to rotate).
+  "durable_objects": {
+    "bindings": [
+      { "name": "RUNNER", "class_name": "Runner" },
+      { "name": "FLEET", "class_name": "Fleet" },
+    ],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Runner", "Fleet"] }],
+  "containers": [
+    {
+      "class_name": "Runner",
+      "scheduling_policy": "durable_object",
+      "images": { "runner": { "dockerfile": "./container/Dockerfile" } },
+      // The runner's own output (registration, the job) in Workers Logs.
+      "observability": { "logs": { "enabled": true } },
+    },
+  ],
+}
