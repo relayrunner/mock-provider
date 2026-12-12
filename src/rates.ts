@@ -67,7 +67,7 @@ export const rateById = (id: string) => RATES.find((r) => r.rate === id);
 
 /**
  * The seconds a runner bills: its time from container start to end, capped at its max runtime,
- * then the minimum and increment. Zero when it never started, or when RelayRunner cancelled it
+ * then the minimum and increment, never past the max runtime. Zero when it never started, or when RelayRunner cancelled it
  * because it never came online.
  */
 export function billedSeconds(run: {
@@ -82,10 +82,14 @@ export function billedSeconds(run: {
   const raw = Math.max(0, Math.ceil((end - run.startedAt) / 1000));
   const capped = Math.min(raw, run.maxRuntimeSeconds);
   const stepped = Math.ceil(capped / INCREMENT_SECONDS) * INCREMENT_SECONDS;
-  return Math.min(Math.max(stepped, MINIMUM_SECONDS), Math.max(run.maxRuntimeSeconds, MINIMUM_SECONDS));
+  // The max runtime is a hard cap, so it wins over the minimum.
+  return Math.min(Math.max(stepped, MINIMUM_SECONDS), run.maxRuntimeSeconds);
 }
 
-/** /.well-known/runner-prices.json, in the version 2 format of the Provider API guide. */
+/**
+ * /.well-known/runner-prices.json, in version 2 of the format: version 1 plus each rate's minimum and
+ * increment. The sizes stay out of it until RelayRunner reads them from the file.
+ */
 export function priceFile() {
   return {
     $schema: "https://relayrunner.dev/schemas/runner-prices.json",
@@ -96,10 +100,6 @@ export function priceFile() {
       usd_per_minute: r.usd_per_minute,
       minimum_seconds: MINIMUM_SECONDS,
       increment_seconds: INCREMENT_SECONDS,
-      os: r.os,
-      arch: r.arch,
-      cpus: r.cpus,
-      memory_gb: r.memory_gb,
     })),
   };
 }

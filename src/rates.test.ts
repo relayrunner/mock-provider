@@ -30,7 +30,10 @@ describe("billedSeconds", () => {
   });
   it("never bills past max runtime", () => {
     expect(billedSeconds({ ...base, endedAt: 7_200_000 })).toBe(3600);
-    expect(billedSeconds({ ...base, endedAt: 50_000, maxRuntimeSeconds: 30 })).toBe(60);
+  });
+  it("lets max runtime win over the minimum", () => {
+    expect(billedSeconds({ ...base, endedAt: 50_000, maxRuntimeSeconds: 30 })).toBe(30);
+    expect(billedSeconds({ ...base, endedAt: 5_000, maxRuntimeSeconds: 30 })).toBe(30);
   });
   it("accrues up to now while running", () => {
     expect(billedSeconds({ ...base, endedAt: null, now: 120_000 })).toBe(120);
@@ -42,19 +45,16 @@ describe("billedSeconds", () => {
 });
 
 describe("priceFile", () => {
-  it("lists every rate in version 2 with its shape", () => {
+  it("lists every rate in version 2 with its minimum and increment, and nothing else", () => {
     const file = priceFile();
     expect(file.version).toBe(2);
     expect(file.prices.map((p) => p.rate)).toEqual(RATES.map((r) => r.rate));
-    expect(file.prices[0]).toMatchObject({
+    expect(file.prices[0]).toEqual({
+      rate: "mock-2vcpu-linux",
       per: "runner",
       usd_per_minute: "0.0036",
       minimum_seconds: 60,
       increment_seconds: 1,
-      os: "linux",
-      arch: "x64",
-      cpus: 2,
-      memory_gb: 8,
     });
   });
 });

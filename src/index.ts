@@ -3,14 +3,13 @@
 // Container. See README.md.
 import {
   BEHAVIORS,
-  CANCEL_REASONS,
+  cancelReason,
   SLOW_MS,
   errorResponse,
   isBehavior,
   parseStart,
   runnerBody,
   usageBody,
-  type CancelReason,
 } from "./api.ts";
 import type { Env } from "./env.ts";
 import { pickRate, priceFile } from "./rates.ts";
@@ -57,10 +56,7 @@ export default {
       }
       if (method === "DELETE") {
         const body = (await request.json().catch(() => ({}))) as { reason?: unknown };
-        const reason = (body?.reason ?? "job_cancelled") as CancelReason;
-        if (!CANCEL_REASONS.includes(reason))
-          return errorResponse(400, "bad_request", `reason must be one of ${CANCEL_REASONS.join(", ")}`);
-        const run = await runner.cancel(reason);
+        const run = await runner.cancel(cancelReason(body?.reason));
         return run ? Response.json(runnerBody(run)) : notFound(id);
       }
       return notAllowed();
