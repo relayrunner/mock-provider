@@ -12,9 +12,9 @@ Every call except the price file needs `Authorization: Bearer <key>`, where the 
 | --- | --- |
 | `POST /runners` | Accepts a runner and answers `202` right away, then boots its container in the background (status `starting`, then `running`). Answers with `{request_id, status, rate, runner_id, started_at, ended_at}`. A repeat with the same `request_id` returns the first answer and starts nothing. `Idempotency-Key`, when sent, must equal `request_id`. |
 | `GET /runners/{request_id}` | The same body with the current `status`: `starting`, `running`, `ended`, `cancelled` or `failed`. |
-| `DELETE /runners/{request_id}` | Body `{reason: not_online \| job_cancelled \| job_taken}`. Stops the container. A repeat gets the same answer. |
+| `DELETE /runners/{request_id}` | Body `{reason: not_online \| not_needed \| job_cancelled \| job_taken}`. Stops the container. A reason the mock doesn't know counts as `job_cancelled`. A repeat gets the same answer. |
 | `GET /runners/{request_id}/usage` | `{request_id, customer, status: accruing \| final, rate, billed_seconds, start, end, as_of}`. Final as soon as the container is gone. |
-| `GET /.well-known/runner-prices.json` | The price file, `version: 2`, no key needed. |
+| `GET /.well-known/runner-prices.json` | The price file, `version: 2`: each rate's price with `minimum_seconds` and `increment_seconds`. No key needed. |
 
 Unknown ids get `404`. Errors are `{"error": {"code", "message"}}`.
 
@@ -29,7 +29,7 @@ A request gets the cheapest rate that fits `os`, `arch`, `cpus` and `memory_gb`.
 
 ### Billing
 
-`billed_seconds` is the container's runtime, from start to exit, capped at `max_runtime_seconds` (at most 6 hours, also the default), with a 60-second minimum and 1-second increments. It's 0 for a runner that failed to start or was cancelled with `not_online`. There are no other charges. The container is stopped at `max_runtime_seconds`.
+`billed_seconds` is the container's runtime, from start to exit, with a 60-second minimum and 1-second increments, capped at `max_runtime_seconds` (at most 6 hours, also the default). The cap wins over the minimum, so a runner with a 30-second `max_runtime_seconds` bills at most 30 seconds. It's 0 for a runner that failed to start or was cancelled with `not_online`. There are no other charges. The container is stopped at `max_runtime_seconds`.
 
 ## Test switch
 

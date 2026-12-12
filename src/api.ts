@@ -4,8 +4,12 @@
 export type RunnerStatus = "starting" | "running" | "ended" | "cancelled" | "failed";
 export const TERMINAL: RunnerStatus[] = ["ended", "cancelled", "failed"];
 
-export type CancelReason = "not_online" | "job_cancelled" | "job_taken";
-export const CANCEL_REASONS: CancelReason[] = ["not_online", "job_cancelled", "job_taken"];
+export type CancelReason = "not_online" | "not_needed" | "job_cancelled" | "job_taken";
+export const CANCEL_REASONS: CancelReason[] = ["not_online", "not_needed", "job_cancelled", "job_taken"];
+
+/** The reason a DELETE gave. A reason the mock doesn't know is a plain cancel, as the guide asks. */
+export const cancelReason = (reason: unknown): CancelReason =>
+  CANCEL_REASONS.includes(reason as CancelReason) ? (reason as CancelReason) : "job_cancelled";
 
 /** The body of POST /runners. */
 export interface StartRequest {

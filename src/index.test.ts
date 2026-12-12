@@ -237,7 +237,24 @@ describe("status, cancel and usage", () => {
     expect((await call(env, "DELETE", "/runners/nope", { reason: "job_taken" })).status).toBe(404);
     expect((await call(env, "GET", "/runners/nope")).status).toBe(404);
     expect((await call(env, "GET", "/runners/nope/usage")).status).toBe(404);
-    expect((await call(env, "DELETE", "/runners/req_1", { reason: "bogus" })).status).toBe(400);
+  });
+
+  it("accepts not_needed, and cancels on a reason it doesn't know", async () => {
+    const f = fakeEnv();
+    const { env } = f;
+    await call(env, "POST", "/runners", startBody("a"));
+    await call(env, "POST", "/runners", startBody("b"));
+    await boot(f, "a", "b");
+    for (const [id, reason] of [["a", "not_needed"], ["b", "bogus"]]) {
+      const res = await call(env, "DELETE", `/runners/${id}`, { reason });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ status: "cancelled" });
+      // Billed as an ordinary cancel: only not_online bills 0.
+      expect(await (await call(env, "GET", `/runners/${id}/usage`)).json()).toMatchObject({
+        status: "final",
+        billed_seconds: 60,
+      });
+    }
   });
 
   it("stops the container at max runtime and bills no more than it", async () => {
