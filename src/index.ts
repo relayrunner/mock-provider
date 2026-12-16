@@ -5,7 +5,6 @@ import {
   acceptedMachineRates,
   BEHAVIORS,
   cancelReason,
-  discoveryBody,
   errorResponse,
   fingerprint,
   isBehavior,
@@ -43,7 +42,6 @@ export default {
         "www-authenticate": "Bearer",
       });
 
-    if (path === "/v1/discovery" && method === "GET") return Response.json(discoveryBody());
     if (path === "/v1/runners" && method === "POST") return start(request, env);
 
     const m = path.match(/^\/v1\/runners\/([^/]+)(\/usage)?$/);

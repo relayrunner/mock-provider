@@ -1,3 +1,5 @@
+import { MAX_RUNTIME_SECONDS, SPEC_VERSION, USAGE_FINAL_WITHIN_SECONDS } from "./api.ts";
+
 // The mock's sizes and prices, and the billing math. Kept free of Worker APIs so it can be tested
 // on its own.
 
@@ -100,13 +102,18 @@ export function billedSeconds(run: {
 }
 
 /**
- * /.well-known/runner-prices.json, version 2 (Provider API v1): one row per rate, priced per
- * machine-hour, with its size, minimum and increment.
+ * /.well-known/runner-prices.json, version 2 (Provider API v1): the API facts, then one row per
+ * rate, priced per machine-hour, with its size, minimum and increment.
  */
 export function priceFile() {
   return {
     $schema: "https://relayrunner.dev/schemas/runner-prices.json",
     version: 2,
+    api: {
+      spec_version: SPEC_VERSION,
+      usage_final_within_seconds: USAGE_FINAL_WITHIN_SECONDS,
+      max_runtime_seconds: MAX_RUNTIME_SECONDS,
+    },
     prices: RATES.map((r) => ({
       rate: r.rate,
       item: "machine",

@@ -213,16 +213,6 @@ export function usageBody(r: RunnerRecord, billed: number, now: number) {
   };
 }
 
-/** GET /v1/discovery. */
-export const discoveryBody = () => ({
-  spec_version: SPEC_VERSION,
-  provider: { id: "mock", name: "RelayRunner mock provider" },
-  limits: {
-    usage_final_within_seconds: USAGE_FINAL_WITHIN_SECONDS,
-    max_runtime_seconds: MAX_RUNTIME_SECONDS,
-  },
-});
-
 export type ErrorCode =
   | "invalid_request"
   | "unauthenticated"

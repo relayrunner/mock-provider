@@ -57,6 +57,11 @@ describe("priceFile", () => {
   it("lists every rate in version 2 rows, priced per machine-hour", () => {
     const file = priceFile();
     expect(file.version).toBe(2);
+    expect(file.api).toEqual({
+      spec_version: "1.0",
+      usage_final_within_seconds: 60,
+      max_runtime_seconds: 21600,
+    });
     expect(file.prices.map((p) => p.rate)).toEqual(RATES.map((r) => r.rate));
     expect(file.prices[0]).toEqual({
       rate: "mock-2vcpu-linux",
