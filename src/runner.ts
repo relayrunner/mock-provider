@@ -13,11 +13,11 @@ const WATCH_MS = 30_000;
 // Records are kept this long after a runner ends, for usage reads and support.
 const KEEP_MS = 30 * 24 * 60 * 60_000;
 
-// One per request_id. Starts one container from GitHub's runner image (container/Dockerfile)
+// One per lease_id. Starts one container from GitHub's runner image (container/Dockerfile)
 // with the request's JIT config, watches it, and keeps the record status and usage are read from.
 // The runner takes one job and exits, which stops the container.
 export class Runner extends DurableObject<Env> {
-  /** The record, or undefined for a request_id this object never accepted. */
+  /** The record, or undefined for a lease_id this object never saw. */
   async get(): Promise<RunnerRecord | undefined> {
     return this.ctx.storage.get<RunnerRecord>("run");
   }
@@ -26,25 +26,31 @@ export class Runner extends DurableObject<Env> {
    * Accepts the request and boots its container from an alarm, so the 202 doesn't wait for the
    * container (which can take well over RelayRunner's 10 seconds). A repeat returns the first record.
    */
-  async start(req: StartRequest, rate: Rate): Promise<RunnerRecord> {
+  async start(req: StartRequest, rate: Rate, fingerprint: string): Promise<RunnerRecord> {
     const existing = await this.get();
     if (existing) return existing;
     const run: RunnerRecord = {
-      request_id: req.request_id,
+      lease_id: req.lease_id,
       customer: req.customer,
-      rate: rate.rate,
-      runner_id: `ctr_${this.ctx.id.toString().slice(0, 16)}`,
-      repository: req.repository,
-      workflow_run_id: req.workflow_run_id,
-      run_attempt: req.run_attempt,
-      workflow_job_id: req.workflow_job_id,
+      fingerprint,
+      rates: [{ item: "machine", rate: rate.rate, allocated: "1" }],
+      provider_ref: `ctr_${this.ctx.id.toString().slice(0, 16)}`,
+      repository: req.github.repository,
+      workflow_run_id: req.github.workflow_run_id,
+      run_attempt: req.github.run_attempt,
+      workflow_job_id: req.github.workflow_job_id,
+      runner_name: req.github.runner_name,
       max_runtime_seconds: req.max_runtime_seconds,
       status: "starting",
       accepted_at: Date.now(),
       started_at: null,
       ended_at: null,
+      end_reason: null,
     };
-    await this.ctx.storage.put({ run, boot: { jit_config: req.jit_config, instance: rate.instance } });
+    await this.ctx.storage.put({
+      run,
+      boot: { jit_config: req.github.jit_config, instance: rate.instance },
+    });
     await this.ctx.storage.setAlarm(Date.now());
     log("runner.accept", run);
     return run;
@@ -62,7 +68,7 @@ export class Runner extends DurableObject<Env> {
         instance: boot.instance,
         enableInternet: true,
         env: { RUNNER_JIT_CONFIG: boot.jit_config },
-        labels: { request_id: run.request_id.slice(0, 64), customer: run.customer.slice(0, 64) },
+        labels: { lease_id: run.lease_id.slice(0, 64), customer: run.customer.slice(0, 64) },
       });
       // Keeps the container up while this object sleeps between checks.
       await container.setInactivityTimeout(run.max_runtime_seconds * 1000 + 60_000);
@@ -87,18 +93,50 @@ export class Runner extends DurableObject<Env> {
         ...run,
         status: "failed",
         ended_at: Date.now(),
+        end_reason: "error",
         error: { code: "start_failed", message: String(error) },
       };
       await this.end(failed);
     }
   }
 
-  /** Stops the container, or reports the runner as it ended. A repeat gets the same answer. */
-  async cancel(reason: CancelReason): Promise<RunnerRecord | undefined> {
+  /**
+   * Stops the container, or reports the runner as it ended. A repeat gets the same answer. A lease
+   * the mock never saw is remembered as cancelled (a tombstone), so a start that arrives later is
+   * refused instead of running a runner nobody wants.
+   */
+  async cancel(reason: CancelReason, lease: { lease_id: string }): Promise<RunnerRecord> {
     const run = await this.get();
-    if (!run || TERMINAL.includes(run.status)) return run;
+    if (!run) {
+      const now = Date.now();
+      const tombstone: RunnerRecord = {
+        lease_id: lease.lease_id,
+        customer: "",
+        rates: [],
+        provider_ref: `ctr_${this.ctx.id.toString().slice(0, 16)}`,
+        max_runtime_seconds: 0,
+        status: "cancelled",
+        accepted_at: null,
+        started_at: null,
+        ended_at: now,
+        end_reason: "cancelled",
+        cancel_reason: reason,
+        tombstone: true,
+      };
+      await this.ctx.storage.put("run", tombstone);
+      await this.ctx.storage.setAlarm(now + KEEP_MS);
+      log("runner.tombstone", tombstone);
+      return tombstone;
+    }
+    if (TERMINAL.includes(run.status)) return run;
     // Recorded before the container stops, so its exit doesn't also end it as `ended`.
-    const ended: RunnerRecord = { ...run, status: "cancelled", ended_at: Date.now(), cancel_reason: reason };
+    const ended: RunnerRecord = {
+      ...run,
+      status: "cancelled",
+      ended_at: Date.now(),
+      end_reason: "cancelled",
+      cancel_reason: reason,
+    };
     await this.ctx.storage.delete("boot");
     await this.end(ended);
     await this.ctx.container?.destroy().catch(() => undefined);
@@ -150,7 +188,15 @@ export class Runner extends DurableObject<Env> {
     if (!run || TERMINAL.includes(run.status)) return;
     const now = Date.now();
     const cap = run.started_at === null ? now : run.started_at + run.max_runtime_seconds * 1000;
-    await this.end({ ...run, status: "ended", ended_at: Math.min(now, cap) }, how);
+    await this.end(
+      {
+        ...run,
+        status: "ended",
+        ended_at: Math.min(now, cap),
+        end_reason: how === "max_runtime" ? "max_runtime" : "completed",
+      },
+      how,
+    );
   }
 
   private async end(run: RunnerRecord, how?: string) {
@@ -161,23 +207,25 @@ export class Runner extends DurableObject<Env> {
   }
 
   private async release(run: RunnerRecord) {
-    await this.env.FLEET.getByName("fleet").release(run.request_id).catch(() => undefined);
+    await this.env.FLEET.getByName("fleet").release(run.lease_id).catch(() => undefined);
   }
 }
 
 // One JSON line per step, for Workers Logs. Never the JIT config.
 function log(event: string, run: RunnerRecord, extra: Record<string, unknown> = {}) {
-  const { request_id, customer, rate, runner_id, repository, workflow_job_id, status } = run;
+  const { lease_id, customer, provider_ref, repository, workflow_job_id, runner_name, status } = run;
   console.log(
     JSON.stringify({
       event,
-      request_id,
+      lease_id,
       customer,
-      rate,
-      runner_id,
+      rate: run.rates[0]?.rate,
+      provider_ref,
       repository,
       workflow_job_id,
+      runner_name,
       status,
+      end_reason: run.end_reason,
       cancel_reason: run.cancel_reason,
       error: run.error,
       ...extra,

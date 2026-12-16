@@ -5,15 +5,24 @@ describe("pickRate", () => {
   it("picks the cheapest size that fits", () => {
     expect(pickRate({ os: "linux", arch: "x64", cpus: 2 })?.rate).toBe("mock-2vcpu-linux");
     expect(pickRate({ os: "linux", arch: "x64", cpus: 3 })?.rate).toBe("mock-4vcpu-linux");
-    expect(pickRate({ os: "linux", arch: "x64", cpus: 2, memory_gb: 10 })?.rate).toBe(
+    expect(pickRate({ os: "linux", arch: "x64", cpus: 2, memory_gib: 10 })?.rate).toBe(
       "mock-4vcpu-linux",
     );
     expect(pickRate({ os: "linux", arch: "x64" })?.rate).toBe("mock-2vcpu-linux");
   });
 
+  it("only picks a rate the caller accepts, and an image it stands in for", () => {
+    expect(pickRate({ os: "linux", arch: "x64", cpus: 2 }, ["mock-4vcpu-linux"])?.rate).toBe(
+      "mock-4vcpu-linux",
+    );
+    expect(pickRate({ os: "linux", arch: "x64", cpus: 2 }, [])).toBeUndefined();
+    expect(pickRate({ os: "linux", arch: "x64", image: "ubuntu-24.04" })?.rate).toBe("mock-2vcpu-linux");
+    expect(pickRate({ os: "linux", arch: "x64", image: "ubuntu-22.04" })).toBeUndefined();
+  });
+
   it("refuses what it doesn't offer", () => {
     expect(pickRate({ os: "linux", arch: "x64", cpus: 8 })).toBeUndefined();
-    expect(pickRate({ os: "linux", arch: "x64", cpus: 4, memory_gb: 16 })).toBeUndefined();
+    expect(pickRate({ os: "linux", arch: "x64", cpus: 4, memory_gib: 16 })).toBeUndefined();
     expect(pickRate({ os: "linux", arch: "arm64", cpus: 2 })).toBeUndefined();
     expect(pickRate({ os: "macos", arch: "x64" })).toBeUndefined();
   });
@@ -45,16 +54,23 @@ describe("billedSeconds", () => {
 });
 
 describe("priceFile", () => {
-  it("lists every rate in version 2 with its minimum and increment, and nothing else", () => {
+  it("lists every rate in version 2 rows, priced per machine-hour", () => {
     const file = priceFile();
     expect(file.version).toBe(2);
     expect(file.prices.map((p) => p.rate)).toEqual(RATES.map((r) => r.rate));
     expect(file.prices[0]).toEqual({
       rate: "mock-2vcpu-linux",
-      per: "runner",
-      usd_per_minute: "0.0036",
+      item: "machine",
+      basis: "fixed",
+      unit: "machine_hour",
+      price_usd: "0.216",
+      size: { os: "linux", arch: "x64", images: ["ubuntu-latest", "ubuntu-24.04"], cpus: 2, memory_gib: 8 },
       minimum_seconds: 60,
       increment_seconds: 1,
     });
+  });
+
+  it("states the same price an hour as a minute", () => {
+    for (const r of RATES) expect(Number(r.usd_per_hour)).toBeCloseTo(Number(r.usd_per_minute) * 60, 10);
   });
 });

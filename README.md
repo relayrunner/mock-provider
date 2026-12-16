@@ -1,42 +1,43 @@
 # RelayRunner mock provider
 
-A runner provider that implements the [RelayRunner Provider API](https://relayrunner.dev) (guide v0.2) and runs each job in a [Cloudflare Container](https://developers.cloudflare.com/containers/). RelayRunner uses it to test the provider path end to end without a partner.
+A runner provider that implements the RelayRunner Provider API v1 and runs each job in a [Cloudflare Container](https://developers.cloudflare.com/containers/). RelayRunner uses it to test the provider path end to end without a partner.
 
-RelayRunner registers a one-job GitHub runner, then calls `POST /runners` with its JIT config. The mock answers with a rate and starts one container from GitHub's runner image (`container/Dockerfile`), which runs `./run.sh --jitconfig`, takes the job and exits.
+RelayRunner registers a one-job GitHub runner, then calls `POST /v1/runners` with its JIT config and the rates it accepts. The mock answers with the rate it serves the lease at and starts one container from GitHub's runner image (`container/Dockerfile`), which runs `./run.sh --jitconfig`, takes the job and exits.
 
 ## Endpoints
 
-Every call except the price file needs `Authorization: Bearer <key>`, where the key is one of the comma-separated keys in the `API_KEYS` secret. A missing or unknown key gets `401`.
+Every call except the price file needs `Authorization: Bearer <key>`, where the key is one of the comma-separated keys in the `API_KEYS` secret. A missing or unknown key gets `401 unauthenticated`.
 
 | Endpoint | What it does |
 | --- | --- |
-| `POST /runners` | Accepts a runner and answers `202` right away, then boots its container in the background (status `starting`, then `running`). Answers with `{request_id, status, rate, runner_id, started_at, ended_at}`. A repeat with the same `request_id` returns the first answer and starts nothing. `Idempotency-Key`, when sent, must equal `request_id`. |
-| `GET /runners/{request_id}` | The same body with the current `status`: `starting`, `running`, `ended`, `cancelled` or `failed`. |
-| `DELETE /runners/{request_id}` | Body `{reason: not_online \| not_needed \| job_cancelled \| job_taken}`. Stops the container. A reason the mock doesn't know counts as `job_cancelled`. A repeat gets the same answer. |
-| `GET /runners/{request_id}/usage` | `{request_id, customer, status: accruing \| final, rate, billed_seconds, start, end, as_of}`. Final as soon as the container is gone. |
-| `GET /.well-known/runner-prices.json` | The price file, `version: 2`: each rate's price with `minimum_seconds` and `increment_seconds`. No key needed. |
+| `GET /v1/discovery` | `{spec_version: "1.0", provider, limits: {usage_final_within_seconds: 60, max_runtime_seconds: 21600}}`. |
+| `POST /v1/runners` | Body `{lease_id, customer, shape, github, accept, expires_at, max_runtime_seconds}`. Accepts the lease and answers `202` right away with `{lease_id, customer, status, rates: [{item, rate, allocated}], provider_ref, accepted_at, ...}`, then boots its container in the background. `Idempotency-Key` must equal `lease_id`. A repeat with the same body returns the first answer and starts nothing; another body gets `409 conflict/key_reused`; a lease already cancelled gets `409 conflict/lease_cancelled`. Unknown fields get `400 invalid_request`. |
+| `GET /v1/runners/{lease_id}` | The same body with the current `status` (`starting`, `running`, `ended`, `cancelled`, `failed`) and `end_reason`. |
+| `DELETE /v1/runners/{lease_id}?reason=` | `not_online`, `not_needed`, `job_cancelled` or `job_taken`; an unknown reason counts as `not_needed`. Stops the container and answers `200`. A lease the mock never saw is remembered as cancelled, so its late start is refused. A repeat gets the same answer. |
+| `GET /v1/runners/{lease_id}/usage` | `{lease_id, customer, status: accruing \| final, as_of, lines: [{item, rate, quantity, unit: machine_second, start, end}]}`. No lines for a lease that never started. Final as soon as the container is gone. |
+| `GET /.well-known/runner-prices.json` | The price file, version 2: one row per rate with `item`, `basis`, `unit: machine_hour`, `price_usd`, `size`, `minimum_seconds` and `increment_seconds`. No key needed. |
 
-Unknown ids get `404`. Errors are `{"error": {"code", "message"}}`.
+Errors are `{"error": {"code", "message", "outcome", "detail_code"?, "retry_after_seconds"?}}`, with the contract's codes.
 
 ### Sizes and refusals
 
-| Rate | Container | vCPU | Memory | Price per minute |
+| Rate | Container | vCPU | Memory | Price per hour |
 | --- | --- | --- | --- | --- |
-| `mock-2vcpu-linux` | `standard-3` | 2 | 8 GB | $0.0036 |
-| `mock-4vcpu-linux` | `standard-4` | 4 | 12 GB | $0.0066 |
+| `mock-2vcpu-linux` | `standard-3` | 2 | 8 GiB | $0.216 |
+| `mock-4vcpu-linux` | `standard-4` | 4 | 12 GiB | $0.396 |
 
-A request gets the cheapest rate that fits `os`, `arch`, `cpus` and `memory_gb`. Anything other than `linux`/`x64`, or bigger than 4 vCPUs and 12 GB, gets `422 size_unavailable`. A request past `expires_at` gets `422 expired`. Past `CAPACITY` running at once (5), it answers `429 capacity`. If the container won't start, the runner turns `failed` (with `error`) and bills 0.
+A lease gets the cheapest rate it accepts that fits `shape.os`, `shape.arch`, `shape.image` (`ubuntu-latest` or `ubuntu-24.04`, when sent), `shape.cpus` and `shape.memory_gib`. Anything else gets `422 unsupported/size_unavailable`. A request past `expires_at` gets `422 unsupported/expired`. Past `CAPACITY` running at once (5), it answers `503 unavailable/capacity` with `retry_after_seconds: 30`. If the container won't start, the lease turns `failed` (with `error`) and has no usage lines.
 
 ### Billing
 
-`billed_seconds` is the container's runtime, from start to exit, with a 60-second minimum and 1-second increments, capped at `max_runtime_seconds` (at most 6 hours, also the default). The cap wins over the minimum, so a runner with a 30-second `max_runtime_seconds` bills at most 30 seconds. It's 0 for a runner that failed to start or was cancelled with `not_online`. There are no other charges. The container is stopped at `max_runtime_seconds`.
+A lease's quantity is the container's runtime in machine-seconds, from start to exit, with a 60-second minimum and 1-second increments, capped at `max_runtime_seconds` (at most 6 hours, also the default). The cap wins over the minimum. It's `"0"` for a lease cancelled with `not_online`. There are no other charges. The container is stopped at `max_runtime_seconds`.
 
 ## Test switch
 
-Forces what the next `POST /runners` calls answer, for fallthrough tests. Same bearer key.
+Forces what the next `POST /v1/runners` calls answer, for fallthrough tests. Same bearer key.
 
 ```sh
-# Next 2 starts answer 429; then back to normal
+# Next 2 starts answer 503; then back to normal
 curl -X PUT $MOCK_URL/mock/behavior -H "authorization: Bearer $KEY" -d '{"behavior":"full","times":2}'
 # Until reset
 curl -X PUT $MOCK_URL/mock/behavior -H "authorization: Bearer $KEY" -d '{"behavior":"size_unavailable"}'
@@ -47,12 +48,14 @@ curl $MOCK_URL/mock/behavior -H "authorization: Bearer $KEY"             # show,
 | `behavior` | Answer |
 | --- | --- |
 | `accept` | Normal |
-| `full` | `429 capacity` |
+| `full` | `503 unavailable/capacity` |
 | `unavailable` | `503 unavailable` |
-| `size_unavailable` | `422 size_unavailable` |
-| `quota_exceeded` | `422 quota_exceeded` |
-| `payment_required` | `402 payment_required` |
-| `error` | `500 internal` |
+| `rate_limited` | `429 rate_limited` |
+| `size_unavailable` | `422 unsupported/size_unavailable` |
+| `quota_exceeded` | `402 quota_exceeded/customer_quota` |
+| `payment_required` | `402 quota_exceeded/partner_limit` |
+| `error` | `500 provider_error`, outcome `unknown` |
+| `timeout` | `504 timeout`, outcome `unknown` |
 | `slow` | Starts the runner but answers after 12 seconds, past RelayRunner's 10-second limit |
 
 The switch is global: it applies to every caller.
