@@ -103,7 +103,7 @@ export function billedSeconds(run: {
 
 /**
  * /.well-known/runner-prices.json, version 2 (Provider API v1): the API facts, then one row per
- * rate, priced per machine-hour, with its size, minimum and increment.
+ * rate, priced per machine-hour, with its shape, minimum and increment.
  */
 export function priceFile() {
   return {
@@ -120,7 +120,7 @@ export function priceFile() {
       basis: "fixed",
       unit: "machine_hour",
       price_usd: r.usd_per_hour,
-      size: { os: r.os, arch: r.arch, images: IMAGES, cpus: r.cpus, memory_gib: r.memory_gb },
+      shape: { os: r.os, arch: r.arch, images: IMAGES, cpus: r.cpus, memory_gib: r.memory_gb },
       minimum_seconds: MINIMUM_SECONDS,
       increment_seconds: INCREMENT_SECONDS,
     })),

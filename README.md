@@ -14,7 +14,7 @@ Every call except the price file needs `Authorization: Bearer <key>`, where the 
 | `GET /v1/runners/{lease_id}` | The same body with the current `status` (`starting`, `running`, `ended`, `cancelled`, `failed`) and `end_reason`. |
 | `DELETE /v1/runners/{lease_id}?reason=` | `not_online`, `not_needed`, `job_cancelled` or `job_taken`; an unknown reason counts as `not_needed`. Stops the container and answers `200`. A lease the mock never saw is remembered as cancelled, so its late start is refused. A repeat gets the same answer. |
 | `GET /v1/runners/{lease_id}/usage` | `{lease_id, customer, status: accruing \| final, as_of, lines: [{item, rate, quantity, unit: machine_second, start, end}]}`. No lines for a lease that never started. Final as soon as the container is gone. |
-| `GET /.well-known/runner-prices.json` | The price file, version 2: an `api` block `{spec_version: "1.0", usage_final_within_seconds: 60, max_runtime_seconds: 21600}`, then one row per rate with `item`, `basis`, `unit: machine_hour`, `price_usd`, `size`, `minimum_seconds` and `increment_seconds`. No key needed. |
+| `GET /.well-known/runner-prices.json` | The price file, version 2: an `api` block `{spec_version: "1.0", usage_final_within_seconds: 60, max_runtime_seconds: 21600}`, then one row per rate with `item`, `basis`, `unit: machine_hour`, `price_usd`, `shape`, `minimum_seconds` and `increment_seconds`. No key needed. |
 
 Errors are `{"error": {"code", "message", "outcome", "detail_code"?, "retry_after_seconds"?}}`, with the contract's codes.
 

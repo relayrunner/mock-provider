@@ -69,7 +69,7 @@ describe("priceFile", () => {
       basis: "fixed",
       unit: "machine_hour",
       price_usd: "0.216",
-      size: { os: "linux", arch: "x64", images: ["ubuntu-latest", "ubuntu-24.04"], cpus: 2, memory_gib: 8 },
+      shape: { os: "linux", arch: "x64", images: ["ubuntu-latest", "ubuntu-24.04"], cpus: 2, memory_gib: 8 },
       minimum_seconds: 60,
       increment_seconds: 1,
     });
