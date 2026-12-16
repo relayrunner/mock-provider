@@ -1,3 +1,5 @@
+import { MAX_RUNTIME_SECONDS, SPEC_VERSION, USAGE_FINAL_WITHIN_SECONDS } from "./api.ts";
+
 // The mock's sizes and prices, and the billing math. Kept free of Worker APIs so it can be tested
 // on its own.
 
@@ -14,6 +16,8 @@ export interface Rate {
   memory_gb: number;
   /** List price of one minute, as a decimal string so it isn't rounded. */
   usd_per_minute: string;
+  /** The same price an hour, as the price file states it. */
+  usd_per_hour: string;
 }
 
 // Cheapest first. Prices are about what Cloudflare charges for the instance while it runs
@@ -28,6 +32,7 @@ export const RATES: Rate[] = [
     cpus: 2,
     memory_gb: 8,
     usd_per_minute: "0.0036",
+    usd_per_hour: "0.216",
   },
   {
     rate: "mock-4vcpu-linux",
@@ -37,6 +42,7 @@ export const RATES: Rate[] = [
     cpus: 4,
     memory_gb: 12,
     usd_per_minute: "0.0066",
+    usd_per_hour: "0.396",
   },
 ];
 
@@ -48,18 +54,27 @@ export const INCREMENT_SECONDS = 1;
 export interface Shape {
   os: string;
   arch: string;
+  image?: string;
   cpus?: number;
-  memory_gb?: number;
+  memory_gib?: number;
 }
 
-/** The cheapest rate that fits the shape, or undefined when none does. */
-export function pickRate(shape: Shape): Rate | undefined {
+// GitHub runner image labels the container image stands in for.
+export const IMAGES = ["ubuntu-latest", "ubuntu-24.04"];
+
+/**
+ * The cheapest rate that fits the shape and that the caller accepts, or undefined when none does.
+ * `accept` unset means any rate.
+ */
+export function pickRate(shape: Shape, accept?: string[]): Rate | undefined {
   return RATES.find(
     (r) =>
       r.os === shape.os &&
       r.arch === shape.arch &&
+      (shape.image === undefined || IMAGES.includes(shape.image)) &&
       r.cpus >= (shape.cpus ?? 0) &&
-      r.memory_gb >= (shape.memory_gb ?? 0),
+      r.memory_gb >= (shape.memory_gib ?? 0) &&
+      (accept === undefined || accept.includes(r.rate)),
   );
 }
 
@@ -87,17 +102,25 @@ export function billedSeconds(run: {
 }
 
 /**
- * /.well-known/runner-prices.json, in version 2 of the format: version 1 plus each rate's minimum and
- * increment. The sizes stay out of it until RelayRunner reads them from the file.
+ * /.well-known/runner-prices.json, version 2 (Provider API v1): the API facts, then one row per
+ * rate, priced per machine-hour, with its shape, minimum and increment.
  */
 export function priceFile() {
   return {
     $schema: "https://relayrunner.dev/schemas/runner-prices.json",
     version: 2,
+    api: {
+      spec_version: SPEC_VERSION,
+      usage_final_within_seconds: USAGE_FINAL_WITHIN_SECONDS,
+      max_runtime_seconds: MAX_RUNTIME_SECONDS,
+    },
     prices: RATES.map((r) => ({
       rate: r.rate,
-      per: "runner",
-      usd_per_minute: r.usd_per_minute,
+      item: "machine",
+      basis: "fixed",
+      unit: "machine_hour",
+      price_usd: r.usd_per_hour,
+      shape: { os: r.os, arch: r.arch, images: IMAGES, cpus: r.cpus, memory_gib: r.memory_gb },
       minimum_seconds: MINIMUM_SECONDS,
       increment_seconds: INCREMENT_SECONDS,
     })),

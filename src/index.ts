@@ -1,14 +1,16 @@
-// A mock runner provider for the RelayRunner Provider API (guide v0.2). RelayRunner calls these
-// endpoints with a bearer API key; each accepted runner runs GitHub's runner in a Cloudflare
-// Container. See README.md.
+// A mock runner provider for the RelayRunner Provider API v1. RelayRunner calls the /v1 endpoints
+// with a bearer API key; each accepted lease runs GitHub's runner in a Cloudflare Container. See
+// README.md.
 import {
+  acceptedMachineRates,
   BEHAVIORS,
   cancelReason,
-  SLOW_MS,
   errorResponse,
+  fingerprint,
   isBehavior,
   parseStart,
   runnerBody,
+  SLOW_MS,
   usageBody,
 } from "./api.ts";
 import type { Env } from "./env.ts";
@@ -30,18 +32,19 @@ export default {
     if (method === "GET" && path === "/")
       return Response.json({
         name: "RelayRunner mock provider",
-        api: "RelayRunner Provider API v0.2",
+        api: "RelayRunner Provider API v1",
+        base: "/v1",
         prices: "/.well-known/runner-prices.json",
       });
 
     if (!(await authorized(request, env)))
-      return errorResponse(401, "unauthorized", "Missing or unknown API key", {
+      return errorResponse(401, "unauthenticated", "Missing or unknown API key", {}, {
         "www-authenticate": "Bearer",
       });
 
-    if (path === "/runners" && method === "POST") return start(request, env);
+    if (path === "/v1/runners" && method === "POST") return start(request, env);
 
-    const m = path.match(/^\/runners\/([^/]+)(\/usage)?$/);
+    const m = path.match(/^\/v1\/runners\/([^/]+)(\/usage)?$/);
     if (m) {
       const id = decodeURIComponent(m[1]!);
       const runner = env.RUNNER.getByName(id);
@@ -55,9 +58,8 @@ export default {
         return run ? Response.json(runnerBody(run)) : notFound(id);
       }
       if (method === "DELETE") {
-        const body = (await request.json().catch(() => ({}))) as { reason?: unknown };
-        const run = await runner.cancel(cancelReason(body?.reason));
-        return run ? Response.json(runnerBody(run)) : notFound(id);
+        const run = await runner.cancel(cancelReason(url.searchParams.get("reason")), { lease_id: id });
+        return Response.json(runnerBody(run));
       }
       return notAllowed();
     }
@@ -68,35 +70,54 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 async function start(request: Request, env: Env): Promise<Response> {
-  const req = parseStart(await request.json().catch(() => null));
-  if (typeof req === "string") return errorResponse(400, "bad_request", req);
+  const body = await request.json().catch(() => null);
+  const req = parseStart(body);
+  if (typeof req === "string") return errorResponse(400, "invalid_request", req);
   const key = request.headers.get("idempotency-key");
-  if (key && key !== req.request_id)
-    return errorResponse(400, "bad_request", "Idempotency-Key must equal request_id");
+  if (key !== req.lease_id)
+    return errorResponse(400, "invalid_request", "Idempotency-Key must equal lease_id");
 
-  const runner = env.RUNNER.getByName(req.request_id);
-  // A retry gets the first answer and starts nothing new.
+  const runner = env.RUNNER.getByName(req.lease_id);
+  const print = await fingerprint(body);
+  // A repeat gets the first answer and starts nothing new; a cancelled lease never starts.
   const existing = await runner.get();
+  if (existing?.tombstone)
+    return errorResponse(409, "conflict", "This lease was cancelled", { detail_code: "lease_cancelled" });
+  if (existing && existing.fingerprint !== print)
+    return errorResponse(409, "conflict", "This lease was started with another body", {
+      detail_code: "key_reused",
+    });
   if (existing) return Response.json(runnerBody(existing), { status: 202 });
 
   if (req.expires_at && Date.parse(req.expires_at) <= Date.now())
-    return errorResponse(422, "expired", "expires_at has passed");
-  const rate = pickRate(req);
+    return errorResponse(422, "unsupported", "expires_at has passed", { detail_code: "expired" });
+  const rate = pickRate(req.shape, acceptedMachineRates(req));
   if (!rate)
-    return errorResponse(422, "size_unavailable", "Only linux/x64 up to 4 vCPUs and 12 GB is offered");
+    return errorResponse(
+      422,
+      "unsupported",
+      "Only linux/x64 up to 4 vCPUs and 12 GiB is offered, at the rates accepted",
+      { detail_code: "size_unavailable" },
+    );
 
   const capacity = Number(env.CAPACITY) || DEFAULT_CAPACITY;
   const holdMs = (req.max_runtime_seconds + 600) * 1000;
-  const admission = await env.FLEET.getByName("fleet").admit(req.request_id, holdMs, capacity);
+  const admission = await env.FLEET.getByName("fleet").admit(req.lease_id, holdMs, capacity);
   if (!admission.ok && "full" in admission)
-    return errorResponse(429, "capacity", `All ${capacity} runners are busy`, { "retry-after": "30" });
+    return errorResponse(
+      503,
+      "unavailable",
+      `All ${capacity} runners are busy`,
+      { detail_code: "capacity", retry_after_seconds: 30 },
+      { "retry-after": "30" },
+    );
   if (!admission.ok && admission.behavior !== "slow") {
-    const [status, code, message] = BEHAVIORS[admission.behavior]!;
-    return errorResponse(status, code, message);
+    const [status, code, detail, message, outcome] = BEHAVIORS[admission.behavior]!;
+    return errorResponse(status, code, message, { outcome, ...(detail && { detail_code: detail }) });
   }
   if (!admission.ok) await new Promise((r) => setTimeout(r, SLOW_MS));
 
-  const run = await runner.start(req, rate);
+  const run = await runner.start(req, rate, print);
   return Response.json(runnerBody(run), { status: 202 });
 }
 
@@ -109,10 +130,10 @@ async function behavior(request: Request, env: Env): Promise<Response> {
   if (request.method !== "PUT") return notAllowed();
   const body = (await request.json().catch(() => null)) as { behavior?: unknown; times?: unknown };
   if (!isBehavior(body?.behavior))
-    return errorResponse(400, "bad_request", `behavior must be one of ${Object.keys(BEHAVIORS).join(", ")}`);
+    return errorResponse(400, "invalid_request", `behavior must be one of ${Object.keys(BEHAVIORS).join(", ")}`);
   const times = body.times;
   if (times !== undefined && !(Number.isInteger(times) && (times as number) > 0))
-    return errorResponse(400, "bad_request", "times must be a positive whole number");
+    return errorResponse(400, "invalid_request", "times must be a positive whole number");
   return Response.json(
     await fleet.setSwitch({ behavior: body.behavior, remaining: times as number | undefined }),
   );
@@ -132,5 +153,5 @@ async function authorized(request: Request, env: Env) {
   return ok;
 }
 
-const notFound = (id: string) => errorResponse(404, "not_found", `No runner ${id}`);
-const notAllowed = () => errorResponse(405, "method_not_allowed", "Method not allowed");
+const notFound = (id: string) => errorResponse(404, "not_found", `No lease ${id}`);
+const notAllowed = () => errorResponse(405, "invalid_request", "Method not allowed");
