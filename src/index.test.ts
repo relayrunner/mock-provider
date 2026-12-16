@@ -248,6 +248,24 @@ describe("status, cancel and usage", () => {
     expect(await fleet.inUse()).toEqual([]);
   });
 
+  it("stays cancelled when a DELETE during boot makes the container fail", async () => {
+    const f = fakeEnv();
+    const { env, runner } = f;
+    await call(env, "POST", "/v1/runners", startBody());
+    runner(L1).container.setInactivityTimeout = async () => {
+      await call(env, "DELETE", `/v1/runners/${L1}?reason=not_online`);
+      throw new Error("container was destroyed");
+    };
+    await boot(f, L1);
+    expect(await json(call(env, "GET", `/v1/runners/${L1}`))).toMatchObject({
+      status: "cancelled",
+      end_reason: "cancelled",
+    });
+    expect(await json(call(env, "DELETE", `/v1/runners/${L1}?reason=not_online`))).toMatchObject({
+      status: "cancelled",
+    });
+  });
+
   it("reports ended and final usage once the runner exits", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-12-11T07:30:41Z") });
     const f = fakeEnv();
