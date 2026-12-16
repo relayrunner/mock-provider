@@ -89,6 +89,10 @@ export class Runner extends DurableObject<Env> {
       log("runner.start", started, { boot_ms: Date.now() - t0 });
       await this.ctx.storage.setAlarm(Date.now() + WATCH_MS);
     } catch (error) {
+      // A DELETE that landed mid-boot already ended the lease, and its destroy is likely what
+      // threw: a terminal lease never changes, so leave it as cancelled.
+      const now = await this.get();
+      if (!now || now.status !== "starting") return;
       const failed: RunnerRecord = {
         ...run,
         status: "failed",
