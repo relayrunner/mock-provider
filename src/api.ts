@@ -36,7 +36,6 @@ export interface StartRequest {
     runner_name?: string;
     jit_config: string;
   };
-  accept: { item: string; rates: string[] }[];
   expires_at?: string;
   max_runtime_seconds: number;
 }
@@ -93,7 +92,7 @@ export function parseStart(body: unknown): StartRequest | string {
   if (!isObject(body)) return "Body must be a JSON object";
   const extra = unknownField(
     body,
-    ["lease_id", "customer", "shape", "github", "accept", "expires_at", "max_runtime_seconds"],
+    ["lease_id", "customer", "shape", "github", "expires_at", "max_runtime_seconds"],
     "",
   );
   if (extra) return extra;
@@ -127,21 +126,6 @@ export function parseStart(body: unknown): StartRequest | string {
   if (github.runner_name !== undefined && !isString(github.runner_name))
     return "github.runner_name must be a string";
 
-  const accept = body.accept;
-  if (
-    !Array.isArray(accept) ||
-    accept.length === 0 ||
-    !accept.every(
-      (a) =>
-        isObject(a) &&
-        isString(a.item) &&
-        Array.isArray(a.rates) &&
-        a.rates.length > 0 &&
-        a.rates.every(isString),
-    )
-  )
-    return "accept must list items, each with the rates it may be served at";
-
   if (body.expires_at !== undefined && Number.isNaN(Date.parse(String(body.expires_at))))
     return "expires_at must be an RFC 3339 time";
   const max = body.max_runtime_seconds ?? MAX_RUNTIME_SECONDS;
@@ -151,10 +135,6 @@ export function parseStart(body: unknown): StartRequest | string {
     max_runtime_seconds: Math.min(max as number, MAX_RUNTIME_SECONDS),
   };
 }
-
-/** The machine rates a start accepts. */
-export const acceptedMachineRates = (req: StartRequest) =>
-  req.accept.filter((a) => a.item === "machine").flatMap((a) => a.rates);
 
 /** A body's fingerprint: its JSON with keys sorted, so a repeat matches whatever the key order. */
 export async function fingerprint(body: unknown) {

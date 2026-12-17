@@ -2,7 +2,6 @@
 // with a bearer API key; each accepted lease runs GitHub's runner in a Cloudflare Container. See
 // README.md.
 import {
-  acceptedMachineRates,
   BEHAVIORS,
   cancelReason,
   errorResponse,
@@ -91,7 +90,7 @@ async function start(request: Request, env: Env): Promise<Response> {
 
   if (req.expires_at && Date.parse(req.expires_at) <= Date.now())
     return errorResponse(422, "unsupported", "expires_at has passed", { detail_code: "expired" });
-  const rate = pickRate(req.shape, acceptedMachineRates(req));
+  const rate = pickRate(req.shape);
   if (!rate)
     return errorResponse(
       422,

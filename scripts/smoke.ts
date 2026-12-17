@@ -51,7 +51,6 @@ const start = {
   customer: "cus-smoke",
   shape: { os: "linux", arch: "x64", cpus: 2, memory_gib: 8 },
   github: { repository: repo, runner_name: label, jit_config: jit.encoded_jit_config },
-  accept: [{ item: "machine", rates: ["mock-2vcpu-linux", "mock-4vcpu-linux"] }],
   expires_at: new Date(Date.now() + 5 * 60_000).toISOString(),
   max_runtime_seconds: 1800,
 };

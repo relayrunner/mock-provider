@@ -2,7 +2,7 @@
 
 A runner provider that implements the RelayRunner Provider API v1 and runs each job in a [Cloudflare Container](https://developers.cloudflare.com/containers/). RelayRunner uses it to test the provider path end to end without a partner.
 
-RelayRunner registers a one-job GitHub runner, then calls `POST /v1/runners` with its JIT config and the rates it accepts. The mock answers with the rate it serves the lease at and starts one container from GitHub's runner image (`container/Dockerfile`), which runs `./run.sh --jitconfig`, takes the job and exits.
+RelayRunner registers a one-job GitHub runner, then calls `POST /v1/runners` with its JIT config and the shape the job needs. The mock answers with the rate it serves the lease at and starts one container from GitHub's runner image (`container/Dockerfile`), which runs `./run.sh --jitconfig`, takes the job and exits.
 
 ## Endpoints
 
@@ -25,7 +25,7 @@ Errors are `{"error": {"code", "message", "outcome", "detail_code"?, "retry_afte
 | `mock-2vcpu-linux` | `standard-3` | 2 | 8 GiB | $0.216 |
 | `mock-4vcpu-linux` | `standard-4` | 4 | 12 GiB | $0.396 |
 
-A lease gets the cheapest rate it accepts that fits `shape.os`, `shape.arch`, `shape.image` (`ubuntu-latest` or `ubuntu-24.04`, when sent), `shape.cpus` and `shape.memory_gib`. Anything else gets `422 unsupported/size_unavailable`. A request past `expires_at` gets `422 unsupported/expired`. Past `CAPACITY` running at once (5), it answers `503 unavailable/capacity` with `retry_after_seconds: 30`. If the container won't start, the lease turns `failed` (with `error`) and has no usage lines.
+A lease gets the cheapest rate that fits `shape.os`, `shape.arch`, `shape.image` (`ubuntu-latest` or `ubuntu-24.04`, when sent), `shape.cpus` and `shape.memory_gib`. Anything else gets `422 unsupported/size_unavailable`. A request past `expires_at` gets `422 unsupported/expired`. Past `CAPACITY` running at once (5), it answers `503 unavailable/capacity` with `retry_after_seconds: 30`. If the container won't start, the lease turns `failed` (with `error`) and has no usage lines.
 
 ### Billing
 

@@ -62,19 +62,15 @@ export interface Shape {
 // GitHub runner image labels the container image stands in for.
 export const IMAGES = ["ubuntu-latest", "ubuntu-24.04"];
 
-/**
- * The cheapest rate that fits the shape and that the caller accepts, or undefined when none does.
- * `accept` unset means any rate.
- */
-export function pickRate(shape: Shape, accept?: string[]): Rate | undefined {
+/** The cheapest rate that fits the shape, or undefined when none does. */
+export function pickRate(shape: Shape): Rate | undefined {
   return RATES.find(
     (r) =>
       r.os === shape.os &&
       r.arch === shape.arch &&
       (shape.image === undefined || IMAGES.includes(shape.image)) &&
       r.cpus >= (shape.cpus ?? 0) &&
-      r.memory_gb >= (shape.memory_gib ?? 0) &&
-      (accept === undefined || accept.includes(r.rate)),
+      r.memory_gb >= (shape.memory_gib ?? 0),
   );
 }
 
