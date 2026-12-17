@@ -146,7 +146,9 @@ describe("POST /runners", () => {
     const { env } = fakeEnv();
     const cancel = await call(env, "DELETE", `/v1/runners/${L1}?reason=not_online`);
     expect(cancel.status).toBe(200);
-    expect(await json(cancel)).toMatchObject({ lease_id: L1, status: "cancelled", rates: [] });
+    const tomb = await json(cancel);
+    expect(tomb).toMatchObject({ lease_id: L1, status: "cancelled" });
+    expect(tomb).not.toHaveProperty("rates");
     expect(await json(call(env, "GET", `/v1/runners/${L1}/usage`))).toMatchObject({
       status: "final",
       lines: [],

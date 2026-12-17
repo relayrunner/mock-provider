@@ -8,6 +8,7 @@ import {
   fingerprint,
   isBehavior,
   parseStart,
+  acceptedBody,
   runnerBody,
   SLOW_MS,
   usageBody,
@@ -86,7 +87,7 @@ async function start(request: Request, env: Env): Promise<Response> {
     return errorResponse(409, "conflict", "This lease was started with another body", {
       detail_code: "key_reused",
     });
-  if (existing) return Response.json(runnerBody(existing), { status: 202 });
+  if (existing) return Response.json(acceptedBody(existing), { status: 202 });
 
   if (req.expires_at && Date.parse(req.expires_at) <= Date.now())
     return errorResponse(422, "unsupported", "expires_at has passed", { detail_code: "expired" });
@@ -117,7 +118,7 @@ async function start(request: Request, env: Env): Promise<Response> {
   if (!admission.ok) await new Promise((r) => setTimeout(r, SLOW_MS));
 
   const run = await runner.start(req, rate, print);
-  return Response.json(runnerBody(run), { status: 202 });
+  return Response.json(acceptedBody(run), { status: 202 });
 }
 
 // GET shows the test switch; PUT {behavior, times?} sets it; DELETE resets it to accept.

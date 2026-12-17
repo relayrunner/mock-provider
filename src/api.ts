@@ -151,13 +151,12 @@ export async function fingerprint(body: unknown) {
 
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 
-/** The body of the 202, GET and DELETE answers. */
+/** The body of the GET and DELETE answers: the lease's status. */
 export function runnerBody(r: RunnerRecord) {
   return {
     lease_id: r.lease_id,
     customer: r.customer,
     status: r.status,
-    rates: r.rates,
     provider_ref: r.provider_ref,
     accepted_at: iso(r.accepted_at),
     started_at: iso(r.started_at),
@@ -165,6 +164,12 @@ export function runnerBody(r: RunnerRecord) {
     end_reason: r.end_reason,
     error: r.error ?? null,
   };
+}
+
+/** The body of the 202: the status plus the rates the lease is served at. */
+export function acceptedBody(r: RunnerRecord) {
+  const { lease_id, customer, status, ...rest } = runnerBody(r);
+  return { lease_id, customer, status, rates: r.rates, ...rest };
 }
 
 /** The body of GET /v1/runners/{lease_id}/usage. `billed` is machine-seconds. */
