@@ -11,11 +11,8 @@ describe("pickRate", () => {
     expect(pickRate({ os: "linux", arch: "x64" })?.rate).toBe("mock-2vcpu-linux");
   });
 
-  it("only picks a rate the caller accepts, and an image it stands in for", () => {
-    expect(pickRate({ os: "linux", arch: "x64", cpus: 2 }, ["mock-4vcpu-linux"])?.rate).toBe(
-      "mock-4vcpu-linux",
-    );
-    expect(pickRate({ os: "linux", arch: "x64", cpus: 2 }, [])).toBeUndefined();
+  it("picks the cheapest rate that fits, and an image it stands in for", () => {
+    expect(pickRate({ os: "linux", arch: "x64", cpus: 3 })?.rate).toBe("mock-4vcpu-linux");
     expect(pickRate({ os: "linux", arch: "x64", image: "ubuntu-24.04" })?.rate).toBe("mock-2vcpu-linux");
     expect(pickRate({ os: "linux", arch: "x64", image: "ubuntu-22.04" })).toBeUndefined();
   });

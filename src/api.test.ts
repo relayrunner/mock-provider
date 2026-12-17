@@ -7,7 +7,6 @@ const valid = {
   customer: "cus-1",
   shape: { os: "linux", arch: "x64", cpus: 2, memory_gib: 8 },
   github: { repository: "acme/api", workflow_run_id: 1, run_attempt: 1, jit_config: "eyJ..." },
-  accept: [{ item: "machine", rates: ["mock-2vcpu-linux"] }],
   expires_at: "2026-12-11T07:40:00Z",
   max_runtime_seconds: 3600,
 };

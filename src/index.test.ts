@@ -37,7 +37,6 @@ const startBody = (
       jit_config: "eyJ1cmwiOi...",
       ...github,
     },
-    accept: [{ item: "machine", rates: ["mock-2vcpu-linux", "mock-4vcpu-linux"] }],
     expires_at: new Date(Date.now() + 60_000).toISOString(),
     max_runtime_seconds: 3600,
     ...rest,
@@ -119,11 +118,11 @@ describe("POST /runners", () => {
     });
   });
 
-  it("serves only a rate the caller accepts", async () => {
+  it("serves the cheapest rate that fits the shape", async () => {
     const { env } = fakeEnv();
-    const body = startBody(L1, { accept: [{ item: "machine", rates: ["mock-4vcpu-linux"] }] });
+    const body = startBody(L1, { shape: { os: "linux", arch: "x64", cpus: 4 } });
     expect((await json(call(env, "POST", "/v1/runners", body))).rates[0].rate).toBe("mock-4vcpu-linux");
-    const none = startBody(lease("2"), { accept: [{ item: "machine", rates: ["other"] }] });
+    const none = startBody(lease("2"), { shape: { os: "linux", arch: "x64", cpus: 64 } });
     expect((await call(env, "POST", "/v1/runners", none)).status).toBe(422);
   });
 
