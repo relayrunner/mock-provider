@@ -2,7 +2,7 @@
 
 A small, working runner provider for the [RelayRunner Provider API v1](https://relayrunner.dev/docs/providers/provider-api). It runs each job in a [Cloudflare Container](https://developers.cloudflare.com/containers/) from GitHub's own runner image. RelayRunner uses it to test the provider path end to end, and it's public so you can read a complete implementation while you build yours.
 
-How a lease flows: RelayRunner registers a one-job GitHub runner, then calls `POST /v1/runners` with its JIT config and the shape the job needs. The mock answers `202` with the rate it serves the lease at, then starts one container (`container/Dockerfile`) that runs `./run.sh --jitconfig`, takes the job and exits. Usage is the container's runtime.
+How a lease flows: RelayRunner registers a one-job GitHub runner, then calls `POST /v1/runners` with its JIT config and the shape the job needs. The mock serves the lease at its cheapest row that fits, answers `202`, then starts one container (`container/Dockerfile`) that runs `./run.sh --jitconfig`, takes the job and exits. Usage is the container's runtime.
 
 - **Contract:** [Provider API](https://relayrunner.dev/docs/providers/provider-api) and [Publish your prices](https://relayrunner.dev/docs/providers/publish-prices)
 - **Check your own implementation:** [`@relayrunner/provider-check`](https://www.npmjs.com/package/@relayrunner/provider-check), see [Check your implementation](https://relayrunner.dev/docs/providers/provider-api#check-your-implementation). This mock passes it.
@@ -25,10 +25,10 @@ Every call except the price file needs `Authorization: Bearer <key>`, where the 
 
 | Endpoint | What it does |
 | --- | --- |
-| `POST /v1/runners` | Body `{lease_id, customer, shape, github, expires_at, max_runtime_seconds}`. Accepts the lease and answers `202` right away with `{lease_id, customer, status, rates: [{item, rate, allocated}], provider_ref, accepted_at, ...}`, then boots its container in the background. `Idempotency-Key` must equal `lease_id`. A repeat with the same body returns the first answer and starts nothing; another body gets `409 conflict/key_reused`; a lease already cancelled gets `409 conflict/lease_cancelled`. Unknown fields get `400 invalid_request`. |
-| `GET /v1/runners/{lease_id}` | The same body with the current `status` (`starting`, `running`, `ended`, `cancelled`, `failed`) and `end_reason`. |
+| `POST /v1/runners` | Body `{lease_id, customer, shape, github, expires_at, max_runtime_seconds}`. Accepts the lease and answers `202` right away with `{lease_id, customer, status, provider_ref, accepted_at, ...}` (no rate: RelayRunner prices the lease from the price file), then boots its container in the background. `Idempotency-Key` must equal `lease_id`. A repeat with the same body returns the first answer and starts nothing; another body gets `409 conflict/key_reused`; a lease already cancelled gets `409 conflict/lease_cancelled`. Unknown fields get `400 invalid_request`. |
+| `GET /v1/runners/{lease_id}` | The 202 body, with the current `status` (`starting`, `running`, `ended`, `cancelled`, `failed`) and `end_reason`. |
 | `DELETE /v1/runners/{lease_id}?reason=` | `not_online`, `not_needed`, `job_cancelled` or `job_taken`; an unknown reason counts as `not_needed`. Stops the container and answers `200`. A lease the mock never saw is remembered as cancelled, so its late start is refused. A repeat gets the same answer. |
-| `GET /v1/runners/{lease_id}/usage` | `{lease_id, customer, status: accruing \| final, as_of, lines: [{item, rate, quantity, unit: machine_second, start, end}]}`. No lines for a lease that never started. Final as soon as the container is gone. |
+| `GET /v1/runners/{lease_id}/usage` | `{lease_id, customer, status: accruing \| final, as_of, lines: [{item, quantity, unit: machine_second, start, end}]}`. No lines for a lease that never started. Final as soon as the container is gone. |
 | `GET /.well-known/runner-prices.json` | The price file, version 2: an `api` block `{spec_version: "1.0", usage_final_within_seconds: 60, max_runtime_seconds: 21600}`, then one row per rate with `item`, `basis`, `unit: machine_hour`, `price_usd`, `shape`, `minimum_seconds` and `increment_seconds`. No key needed. |
 
 Errors are `{"error": {"code", "message", "outcome", "detail_code"?, "retry_after_seconds"?}}`, with the contract's codes.

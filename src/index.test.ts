@@ -76,7 +76,6 @@ describe("POST /runners", () => {
       lease_id: L1,
       customer: "cus-7f2a9c41d0b3e8a51c6f0d92",
       status: "starting",
-      rates: [{ item: "machine", rate: "mock-2vcpu-linux", allocated: "1" }],
       provider_ref: expect.stringMatching(/^ctr_/),
       accepted_at: expect.any(String),
       started_at: null,
@@ -119,9 +118,13 @@ describe("POST /runners", () => {
   });
 
   it("serves the cheapest rate that fits the shape", async () => {
-    const { env } = fakeEnv();
+    const f = fakeEnv();
+    const { env } = f;
     const body = startBody(L1, { shape: { os: "linux", arch: "x64", cpus: 4 } });
-    expect((await json(call(env, "POST", "/v1/runners", body))).rates[0].rate).toBe("mock-4vcpu-linux");
+    const accepted = await json(call(env, "POST", "/v1/runners", body));
+    expect(accepted).not.toHaveProperty("rates");
+    const run = (await f.runner(L1).state.storage.get("run")) as { rates: { rate: string }[] };
+    expect(run.rates[0]?.rate).toBe("mock-4vcpu-linux");
     const none = startBody(lease("2"), { shape: { os: "linux", arch: "x64", cpus: 64 } });
     expect((await call(env, "POST", "/v1/runners", none)).status).toBe(422);
   });
@@ -146,7 +149,9 @@ describe("POST /runners", () => {
     const { env } = fakeEnv();
     const cancel = await call(env, "DELETE", `/v1/runners/${L1}?reason=not_online`);
     expect(cancel.status).toBe(200);
-    expect(await json(cancel)).toMatchObject({ lease_id: L1, status: "cancelled", rates: [] });
+    const tomb = await json(cancel);
+    expect(tomb).toMatchObject({ lease_id: L1, status: "cancelled" });
+    expect(tomb).not.toHaveProperty("rates");
     expect(await json(call(env, "GET", `/v1/runners/${L1}/usage`))).toMatchObject({
       status: "final",
       lines: [],
@@ -292,7 +297,6 @@ describe("status, cancel and usage", () => {
       lines: [
         {
           item: "machine",
-          rate: "mock-2vcpu-linux",
           quantity: "384",
           unit: "machine_second",
           start: "2026-12-11T07:30:41.000Z",

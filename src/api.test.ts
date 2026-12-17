@@ -80,7 +80,6 @@ describe("usageBody", () => {
       lines: [
         {
           item: "machine",
-          rate: "mock-2vcpu-linux",
           quantity: "79",
           unit: "machine_second",
           start: "2026-12-11T07:30:41.000Z",
