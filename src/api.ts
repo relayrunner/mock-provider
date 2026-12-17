@@ -40,7 +40,7 @@ export interface StartRequest {
   max_runtime_seconds: number;
 }
 
-/** A rate the provider serves a lease at: allocated units per second of it. */
+/** The price-file row the mock serves a lease at. Kept for logs; never sent: RelayRunner prices leases itself. */
 export interface RateLine {
   item: "machine";
   rate: string;
@@ -166,10 +166,9 @@ export function runnerBody(r: RunnerRecord) {
   };
 }
 
-/** The body of the 202: the status plus the rates the lease is served at. */
+/** The body of the 202: the lease's status. The provider names no rate; RelayRunner prices the lease. */
 export function acceptedBody(r: RunnerRecord) {
-  const { lease_id, customer, status, ...rest } = runnerBody(r);
-  return { lease_id, customer, status, rates: r.rates, ...rest };
+  return runnerBody(r);
 }
 
 /** The body of GET /v1/runners/{lease_id}/usage. `billed` is machine-seconds. */
@@ -188,7 +187,6 @@ export function usageBody(r: RunnerRecord, billed: number, now: number) {
         : [
             {
               item: line.item,
-              rate: line.rate,
               quantity: String(billed),
               unit: "machine_second",
               start: iso(r.started_at),
