@@ -3,9 +3,8 @@
   "name": "relayrunner-mock-provider",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-03",
-  // The RelayRunner Cloudflare account.
-  "account_id": "b233b6d6fd9eae9e093651bfb043c119",
-  // Served at relayrunner-mock-provider.relayrun.workers.dev.
+  // No account_id: wrangler deploys to the account you're logged in to, or CLOUDFLARE_ACCOUNT_ID.
+  // Served at relayrunner-mock-provider.<your-subdomain>.workers.dev.
   "workers_dev": true,
   "preview_urls": false,
   "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": true } },

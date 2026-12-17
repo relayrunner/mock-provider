@@ -6,8 +6,8 @@
 //      --wait seconds with not_online,
 //   5. reads usage until it's final.
 //
-//   MOCK_URL=https://relayrunner-mock-provider.relayrun.workers.dev MOCK_KEY=sk_... \
-//     node scripts/smoke.ts --repo relayrunner/relayrunner-ci-tests [--wait 300]
+//   MOCK_URL=https://<your-worker>.workers.dev MOCK_KEY=sk_... \
+//     node scripts/smoke.ts --repo <owner>/<repo> [--wait 300]
 import { execFileSync } from "node:child_process";
 import { randomInt } from "node:crypto";
 
@@ -18,9 +18,10 @@ const arg = (name: string, fallback?: string) => {
 };
 const base = (process.env.MOCK_URL ?? "").replace(/\/$/, "");
 const key = process.env.MOCK_KEY ?? "";
-const repo = arg("repo", "relayrunner/relayrunner-ci-tests")!;
+const repo = arg("repo");
 const waitSeconds = Number(arg("wait", "300"));
 if (!base || !key) throw new Error("Set MOCK_URL and MOCK_KEY");
+if (!repo) throw new Error("Pass --repo <owner>/<repo>, a repo you admin");
 
 const ALPHABET = "0123456789abcdefghjkmnpqrstvwxyz";
 const leaseId = `lse-${Array.from({ length: 26 }, () => ALPHABET[randomInt(32)]).join("")}`;
