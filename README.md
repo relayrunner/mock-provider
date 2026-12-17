@@ -1,8 +1,23 @@
 # RelayRunner mock provider
 
-A runner provider that implements the RelayRunner Provider API v1 and runs each job in a [Cloudflare Container](https://developers.cloudflare.com/containers/). RelayRunner uses it to test the provider path end to end without a partner.
+A small, working runner provider for the [RelayRunner Provider API v1](https://relayrunner.dev/docs/providers/provider-api). It runs each job in a [Cloudflare Container](https://developers.cloudflare.com/containers/) from GitHub's own runner image. RelayRunner uses it to test the provider path end to end, and it's public so you can read a complete implementation while you build yours.
 
-RelayRunner registers a one-job GitHub runner, then calls `POST /v1/runners` with its JIT config and the shape the job needs. The mock answers with the rate it serves the lease at and starts one container from GitHub's runner image (`container/Dockerfile`), which runs `./run.sh --jitconfig`, takes the job and exits.
+How a lease flows: RelayRunner registers a one-job GitHub runner, then calls `POST /v1/runners` with its JIT config and the shape the job needs. The mock answers `202` with the rate it serves the lease at, then starts one container (`container/Dockerfile`) that runs `./run.sh --jitconfig`, takes the job and exits. Usage is the container's runtime.
+
+- **Contract:** [Provider API](https://relayrunner.dev/docs/providers/provider-api) and [Publish your prices](https://relayrunner.dev/docs/providers/publish-prices)
+- **Check your own implementation:** [`@relayrunner/provider-check`](https://www.npmjs.com/package/@relayrunner/provider-check), see [Check your implementation](https://relayrunner.dev/docs/providers/provider-api#check-your-implementation). This mock passes it.
+
+## Where things are
+
+| File | What's in it |
+| --- | --- |
+| `src/index.ts` | The Worker: routing, bearer auth, the `/v1/runners` handlers, the price file, the test switch |
+| `src/api.ts` | Request and response shapes, validation, error codes. No Worker APIs, so it's easy to port |
+| `src/rates.ts` | Sizes, prices, picking the cheapest rate that fits, and the billing math |
+| `src/runner.ts` | One Durable Object per lease: its record, the container's lifecycle, usage |
+| `src/fleet.ts` | One Durable Object for capacity slots and the test switch |
+| `container/Dockerfile` | The runner image |
+| `src/*.test.ts` | Handler and billing tests, run on Node with fake Durable Objects and containers |
 
 ## Endpoints
 
@@ -10,7 +25,7 @@ Every call except the price file needs `Authorization: Bearer <key>`, where the 
 
 | Endpoint | What it does |
 | --- | --- |
-| `POST /v1/runners` | Body `{lease_id, customer, shape, github, accept, expires_at, max_runtime_seconds}`. Accepts the lease and answers `202` right away with `{lease_id, customer, status, rates: [{item, rate, allocated}], provider_ref, accepted_at, ...}`, then boots its container in the background. `Idempotency-Key` must equal `lease_id`. A repeat with the same body returns the first answer and starts nothing; another body gets `409 conflict/key_reused`; a lease already cancelled gets `409 conflict/lease_cancelled`. Unknown fields get `400 invalid_request`. |
+| `POST /v1/runners` | Body `{lease_id, customer, shape, github, expires_at, max_runtime_seconds}`. Accepts the lease and answers `202` right away with `{lease_id, customer, status, rates: [{item, rate, allocated}], provider_ref, accepted_at, ...}`, then boots its container in the background. `Idempotency-Key` must equal `lease_id`. A repeat with the same body returns the first answer and starts nothing; another body gets `409 conflict/key_reused`; a lease already cancelled gets `409 conflict/lease_cancelled`. Unknown fields get `400 invalid_request`. |
 | `GET /v1/runners/{lease_id}` | The same body with the current `status` (`starting`, `running`, `ended`, `cancelled`, `failed`) and `end_reason`. |
 | `DELETE /v1/runners/{lease_id}?reason=` | `not_online`, `not_needed`, `job_cancelled` or `job_taken`; an unknown reason counts as `not_needed`. Stops the container and answers `200`. A lease the mock never saw is remembered as cancelled, so its late start is refused. A repeat gets the same answer. |
 | `GET /v1/runners/{lease_id}/usage` | `{lease_id, customer, status: accruing \| final, as_of, lines: [{item, rate, quantity, unit: machine_second, start, end}]}`. No lines for a lease that never started. Final as soon as the container is gone. |
@@ -59,19 +74,31 @@ curl $MOCK_URL/mock/behavior -H "authorization: Bearer $KEY"             # show,
 
 The switch is global: it applies to every caller.
 
-## Develop
+## Run your own
 
 ```sh
 pnpm install
 pnpm test        # handler + billing tests on Node, with fake Durable Objects and containers
 pnpm typecheck
-pnpm deploy      # needs Docker, to build the runner image
-wrangler secret put API_KEYS
+pnpm run deploy  # to the Cloudflare account you're logged in to; needs Docker to build the runner image
+wrangler secret put API_KEYS   # comma-separated, so a key can be rotated
 ```
 
-`scripts/smoke.ts` runs one real runner through a deployed mock: it mints a JIT runner with `gh` (admin on the repo), starts it, checks the repeat answer, waits for it to come online in GitHub, then waits for a job (run a workflow with the printed `runs-on` label) or cancels, and reads usage until final.
+Then point the conformance check at it:
 
 ```sh
-MOCK_URL=https://relayrunner-mock-provider.relayrun.workers.dev MOCK_KEY=... \
-  node scripts/smoke.ts --repo relayrunner/relayrunner-ci-tests
+PROVIDER_API_KEY=<one of your API_KEYS> npx @relayrunner/provider-check --base https://relayrunner-mock-provider.<your-subdomain>.workers.dev
 ```
+
+`scripts/smoke.ts` runs one real runner through a deployed mock: it mints a JIT runner with `gh` on a repo you admin, starts it, checks the repeat answer, waits for it to come online in GitHub, then waits for a job (run a workflow with the printed `runs-on` label) or cancels, and reads usage until final.
+
+```sh
+MOCK_URL=https://relayrunner-mock-provider.<your-subdomain>.workers.dev MOCK_KEY=... \
+  node scripts/smoke.ts --repo <owner>/<repo>
+```
+
+`.github/workflows/deploy.yml` deploys RelayRunner's own copy and only runs in this repo.
+
+## License
+
+[Apache-2.0](LICENSE)

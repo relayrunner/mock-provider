@@ -1,4 +1,5 @@
-# Deploys the Worker and its runner image on every push to main, or by hand from the Actions tab.
+# Deploys RelayRunner's own copy of the mock on every push to main, or by hand from the Actions tab.
+# It only runs in relayrunner/mock-provider; in a fork, deploy with `pnpm run deploy` instead.
 # Needs a CLOUDFLARE_API_TOKEN repo secret that can deploy Workers and push container images on the
 # RelayRunner account. The API_KEYS Worker secret is set once with `wrangler secret put API_KEYS`
 # and survives deploys.
@@ -8,11 +9,15 @@ on:
     branches: [main]
   workflow_dispatch:
 concurrency: deploy
+permissions:
+  contents: read
 jobs:
   deploy:
+    if: github.repository == 'relayrunner/mock-provider'
     runs-on: ubuntu-latest
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: b233b6d6fd9eae9e093651bfb043c119
       WRANGLER_SEND_METRICS: "false"
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0

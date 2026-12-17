@@ -1,6 +1,7 @@
 {
   "name": "mock-provider",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "description": "A mock runner provider for the RelayRunner Provider API, running GitHub's runner in Cloudflare Containers.",
   "scripts": {
