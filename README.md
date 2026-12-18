@@ -87,7 +87,7 @@ wrangler secret put API_KEYS   # comma-separated, so a key can be rotated
 Then point the conformance check at it:
 
 ```sh
-PROVIDER_API_KEY=<one of your API_KEYS> npx @relayrunner/provider-check --base https://relayrunner-mock-provider.<your-subdomain>.workers.dev
+PROVIDER_API_KEY=<one of your API_KEYS> npx @relayrunner/provider-check --base https://relayrunner-mock-provider.<your-subdomain>.workers.dev/v1
 ```
 
 `scripts/smoke.ts` runs one real runner through a deployed mock: it mints a JIT runner with `gh` on a repo you admin, starts it, checks the repeat answer, waits for it to come online in GitHub, then waits for a job (run a workflow with the printed `runs-on` label) or cancels, and reads usage until final.
