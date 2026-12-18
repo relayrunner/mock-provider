@@ -7,7 +7,7 @@ import { MAX_RUNTIME_SECONDS, SPEC_VERSION, USAGE_FINAL_WITHIN_SECONDS } from ".
 export type Instance = "standard-3" | "standard-4";
 
 export interface Rate {
-  /** The rate id, as named in the price file and the 202. */
+  /** The mock's own id for the size. The price file names a row by its shape, not this. */
   rate: string;
   instance: Instance;
   os: "linux";
@@ -95,7 +95,8 @@ export function billedSeconds(run: {
 
 /**
  * /.well-known/runner-prices.json, version 2 (Provider API v1): the API facts, then one row per
- * rate, priced per machine-minute, with its shape, minimum and increment.
+ * size, priced per machine-minute, with its shape, minimum and increment. Rows have no id: the
+ * shape says which machine each is.
  */
 export function priceFile() {
   return {
@@ -107,7 +108,6 @@ export function priceFile() {
       max_runtime_seconds: MAX_RUNTIME_SECONDS,
     },
     prices: RATES.map((r) => ({
-      rate: r.rate,
       item: "machine",
       basis: "fixed",
       unit: "machine_minute",
