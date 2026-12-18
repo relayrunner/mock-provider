@@ -14,10 +14,8 @@ export interface Rate {
   arch: "x64";
   cpus: number;
   memory_gb: number;
-  /** List price of one minute, as a decimal string so it isn't rounded. */
+  /** List price of one minute, as the price file states it: a decimal string so it isn't rounded. */
   usd_per_minute: string;
-  /** The same price an hour, as the price file states it. */
-  usd_per_hour: string;
 }
 
 // Cheapest first. Prices are about what Cloudflare charges for the instance while it runs
@@ -32,7 +30,6 @@ export const RATES: Rate[] = [
     cpus: 2,
     memory_gb: 8,
     usd_per_minute: "0.0036",
-    usd_per_hour: "0.216",
   },
   {
     rate: "mock-4vcpu-linux",
@@ -42,7 +39,6 @@ export const RATES: Rate[] = [
     cpus: 4,
     memory_gb: 12,
     usd_per_minute: "0.0066",
-    usd_per_hour: "0.396",
   },
 ];
 
@@ -99,7 +95,7 @@ export function billedSeconds(run: {
 
 /**
  * /.well-known/runner-prices.json, version 2 (Provider API v1): the API facts, then one row per
- * rate, priced per machine-hour, with its shape, minimum and increment.
+ * rate, priced per machine-minute, with its shape, minimum and increment.
  */
 export function priceFile() {
   return {
@@ -114,8 +110,8 @@ export function priceFile() {
       rate: r.rate,
       item: "machine",
       basis: "fixed",
-      unit: "machine_hour",
-      price_usd: r.usd_per_hour,
+      unit: "machine_minute",
+      price_usd: r.usd_per_minute,
       shape: { os: r.os, arch: r.arch, images: IMAGES, cpus: r.cpus, memory_gib: r.memory_gb },
       minimum_seconds: MINIMUM_SECONDS,
       increment_seconds: INCREMENT_SECONDS,

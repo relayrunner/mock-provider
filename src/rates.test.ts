@@ -64,15 +64,11 @@ describe("priceFile", () => {
       rate: "mock-2vcpu-linux",
       item: "machine",
       basis: "fixed",
-      unit: "machine_hour",
-      price_usd: "0.216",
+      unit: "machine_minute",
+      price_usd: "0.0036",
       shape: { os: "linux", arch: "x64", images: ["ubuntu-latest", "ubuntu-24.04"], cpus: 2, memory_gib: 8 },
       minimum_seconds: 60,
       increment_seconds: 1,
     });
-  });
-
-  it("states the same price an hour as a minute", () => {
-    for (const r of RATES) expect(Number(r.usd_per_hour)).toBeCloseTo(Number(r.usd_per_minute) * 60, 10);
   });
 });
